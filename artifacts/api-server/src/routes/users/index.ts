@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { getAuth } from "@clerk/express";
+import { getAuth, createClerkClient } from "@clerk/express";
 import { eq, and } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import {
@@ -15,20 +15,24 @@ import { requireAuth, requireApproved, requireAdmin } from "../../lib/auth";
 
 const router: IRouter = Router();
 
+const clerkClient = createClerkClient({
+  secretKey: process.env.CLERK_SECRET_KEY,
+});
+
 const ADMIN_EMAILS = new Set<string>(["14kmangle@gmail.com"]);
 
 // JIT provision or fetch current user
 router.get("/users/me", requireAuth, async (req, res): Promise<void> => {
   const clerkId = req.clerkId!;
-  const auth = getAuth(req);
 
   let [user] = await db.select().from(usersTable).where(eq(usersTable.clerkId, clerkId));
 
   if (!user) {
-    // JIT provision new user
-    const clerkEmail = auth.sessionClaims?.email as string | undefined ?? "unknown@example.com";
-    const clerkName = auth.sessionClaims?.name as string | undefined ?? null;
-    const clerkAvatar = auth.sessionClaims?.picture as string | undefined ?? null;
+    // Fetch real user data from Clerk API
+    const clerkUser = await clerkClient.users.getUser(clerkId);
+    const clerkEmail = clerkUser.emailAddresses[0]?.emailAddress ?? "unknown@example.com";
+    const clerkName = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") || null;
+    const clerkAvatar = clerkUser.imageUrl ?? null;
 
     const isAdmin = ADMIN_EMAILS.has(clerkEmail.toLowerCase());
 
