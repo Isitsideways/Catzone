@@ -15,6 +15,8 @@ import { requireAuth, requireApproved, requireAdmin } from "../../lib/auth";
 
 const router: IRouter = Router();
 
+const ADMIN_EMAILS = new Set<string>(["14kmangle@gmail.com"]);
+
 // JIT provision or fetch current user
 router.get("/users/me", requireAuth, async (req, res): Promise<void> => {
   const clerkId = req.clerkId!;
@@ -28,15 +30,28 @@ router.get("/users/me", requireAuth, async (req, res): Promise<void> => {
     const clerkName = auth.sessionClaims?.name as string | undefined ?? null;
     const clerkAvatar = auth.sessionClaims?.picture as string | undefined ?? null;
 
+    const isAdmin = ADMIN_EMAILS.has(clerkEmail.toLowerCase());
+
     const [newUser] = await db.insert(usersTable).values({
       clerkId,
       email: clerkEmail,
       name: clerkName,
       avatarUrl: clerkAvatar,
-      status: "pending",
-      role: "user",
+      status: isAdmin ? "approved" : "pending",
+      role: isAdmin ? "admin" : "user",
     }).returning();
     user = newUser;
+  } else {
+    // Upgrade an existing user if their email is in the admin list and they're not already admin
+    const isAdmin = ADMIN_EMAILS.has(user.email.toLowerCase());
+    if (isAdmin && (user.role !== "admin" || user.status !== "approved")) {
+      const [updatedUser] = await db
+        .update(usersTable)
+        .set({ role: "admin", status: "approved" })
+        .where(eq(usersTable.clerkId, clerkId))
+        .returning();
+      user = updatedUser;
+    }
   }
 
   res.json(GetCurrentUserResponse.parse({
