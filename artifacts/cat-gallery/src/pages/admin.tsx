@@ -11,7 +11,7 @@ import {
   getGetGalleryStatsQueryKey
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,6 +20,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useUpload } from "@workspace/object-storage-web";
+import { resolveImageUrl } from "@/lib/imageUrl";
 
 export default function Admin() {
   const queryClient = useQueryClient();
@@ -34,7 +36,19 @@ export default function Admin() {
   const createPhoto = useCreatePhoto();
 
   const [isAddPhotoOpen, setIsAddPhotoOpen] = useState(false);
-  const [newPhoto, setNewPhoto] = useState({ title: "", imageUrl: "", description: "" });
+  const [newPhoto, setNewPhoto] = useState({ title: "", description: "" });
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const { uploadFile, isUploading } = useUpload();
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+  };
 
   const handleApprove = (id: number) => {
     approveUser.mutate({ id }, {
@@ -67,18 +81,40 @@ export default function Admin() {
     }
   };
 
-  const handleAddPhoto = (e: React.FormEvent) => {
+  const handleAddPhoto = async (e: React.FormEvent) => {
     e.preventDefault();
-    createPhoto.mutate({ data: newPhoto }, {
-      onSuccess: () => {
-        toast({ title: "Photo added successfully" });
-        setIsAddPhotoOpen(false);
-        setNewPhoto({ title: "", imageUrl: "", description: "" });
-        queryClient.invalidateQueries({ queryKey: getListPhotosQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetGalleryStatsQueryKey() });
+    if (!selectedFile) {
+      toast({ title: "Please select an image", variant: "destructive" });
+      return;
+    }
+
+    const uploaded = await uploadFile(selectedFile);
+    if (!uploaded) {
+      toast({ title: "Upload failed", description: "Could not upload image.", variant: "destructive" });
+      return;
+    }
+
+    createPhoto.mutate(
+      { data: { title: newPhoto.title, description: newPhoto.description, imageUrl: uploaded.objectPath } },
+      {
+        onSuccess: () => {
+          toast({ title: "Photo added successfully" });
+          setIsAddPhotoOpen(false);
+          setNewPhoto({ title: "", description: "" });
+          setSelectedFile(null);
+          setPreviewUrl(null);
+          if (fileInputRef.current) fileInputRef.current.value = "";
+          queryClient.invalidateQueries({ queryKey: getListPhotosQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetGalleryStatsQueryKey() });
+        },
+        onError: () => {
+          toast({ title: "Failed to save photo", variant: "destructive" });
+        }
       }
-    });
+    );
   };
+
+  const isSubmitting = isUploading || createPhoto.isPending;
 
   return (
     <div className="max-w-7xl mx-auto w-full px-6 py-12">
@@ -167,11 +203,11 @@ export default function Admin() {
 
         <TabsContent value="photos" className="focus-visible:outline-none border-none p-0">
           <div className="mb-6 flex justify-end">
-            <Dialog open={isAddPhotoOpen} onOpenChange={setIsAddPhotoOpen}>
+            <Dialog open={isAddPhotoOpen} onOpenChange={(open) => { setIsAddPhotoOpen(open); if (!open) { setSelectedFile(null); setPreviewUrl(null); setNewPhoto({ title: "", description: "" }); } }}>
               <DialogTrigger asChild>
                 <Button className="font-sans" data-testid="button-add-photo">Add New Photo</Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-[425px]">
+              <DialogContent className="sm:max-w-[460px]">
                 <DialogHeader>
                   <DialogTitle className="font-serif text-2xl">Add a Photo</DialogTitle>
                 </DialogHeader>
@@ -180,16 +216,46 @@ export default function Admin() {
                     <Label htmlFor="title">Title</Label>
                     <Input id="title" required value={newPhoto.title} onChange={e => setNewPhoto({...newPhoto, title: e.target.value})} data-testid="input-photo-title" />
                   </div>
+
                   <div className="space-y-2">
-                    <Label htmlFor="imageUrl">Image URL</Label>
-                    <Input id="imageUrl" required type="url" value={newPhoto.imageUrl} onChange={e => setNewPhoto({...newPhoto, imageUrl: e.target.value})} data-testid="input-photo-url" />
+                    <Label htmlFor="image">Image</Label>
+                    <div
+                      className="relative border-2 border-dashed border-muted-foreground/30 rounded-xl overflow-hidden cursor-pointer hover:border-primary/50 transition-colors"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      {previewUrl ? (
+                        <img src={previewUrl} alt="Preview" className="w-full h-48 object-cover" />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center h-48 gap-2 text-muted-foreground">
+                          <svg className="w-10 h-10 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                          </svg>
+                          <span className="font-sans text-sm">Click to choose a photo</span>
+                          <span className="font-sans text-xs opacity-60">JPG, PNG, WEBP, GIF</span>
+                        </div>
+                      )}
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      id="image"
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleFileChange}
+                      data-testid="input-photo-file"
+                    />
+                    {selectedFile && (
+                      <p className="text-xs text-muted-foreground font-sans truncate">{selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)</p>
+                    )}
                   </div>
+
                   <div className="space-y-2">
                     <Label htmlFor="description">Description (optional)</Label>
                     <Textarea id="description" value={newPhoto.description} onChange={e => setNewPhoto({...newPhoto, description: e.target.value})} data-testid="input-photo-desc" />
                   </div>
-                  <Button type="submit" className="w-full" disabled={createPhoto.isPending} data-testid="button-submit-photo">
-                    {createPhoto.isPending ? "Adding..." : "Add to Gallery"}
+
+                  <Button type="submit" className="w-full" disabled={isSubmitting || !selectedFile} data-testid="button-submit-photo">
+                    {isUploading ? "Uploading…" : createPhoto.isPending ? "Saving…" : "Add to Gallery"}
                   </Button>
                 </form>
               </DialogContent>
@@ -204,7 +270,7 @@ export default function Admin() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {photos.map(photo => (
                 <div key={photo.id} className="group relative aspect-square rounded-xl overflow-hidden shadow-sm bg-card border border-card-border" data-testid={`admin-photo-${photo.id}`}>
-                  <img src={photo.imageUrl} alt={photo.title} className="w-full h-full object-cover" />
+                  <img src={resolveImageUrl(photo.imageUrl)} alt={photo.title} className="w-full h-full object-cover" />
                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-4">
                     <div className="text-white">
                       <h4 className="font-serif text-lg truncate">{photo.title}</h4>

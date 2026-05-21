@@ -1,5 +1,6 @@
 import { useListPhotos, useGetGalleryStats } from "@workspace/api-client-react";
 import { useState } from "react";
+import { resolveImageUrl } from "@/lib/imageUrl";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 
@@ -44,7 +45,7 @@ export default function Gallery() {
               data-testid={`card-photo-${photo.id}`}
             >
               <img 
-                src={photo.imageUrl} 
+                src={resolveImageUrl(photo.imageUrl)} 
                 alt={photo.title} 
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" 
               />
@@ -72,7 +73,7 @@ export default function Gallery() {
           {activePhoto && (
             <div className="relative bg-background rounded-xl overflow-hidden shadow-2xl">
               <img 
-                src={activePhoto.imageUrl} 
+                src={resolveImageUrl(activePhoto.imageUrl)} 
                 alt={activePhoto.title} 
                 className="w-full max-h-[70vh] object-contain bg-black/5" 
               />

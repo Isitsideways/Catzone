@@ -6,10 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './errorEnvelope';
 export * from './galleryStats';
 export * from './healthStatus';
 export * from './photo';
 export * from './photoInput';
+export * from './uploadUrlRequest';
+export * from './uploadUrlResponse';
 export * from './userProfile';
 export * from './userProfileRole';
 export * from './userProfileStatus';
