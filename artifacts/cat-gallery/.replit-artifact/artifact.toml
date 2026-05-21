@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Cat Gallery"
+version = "1.0.0"
+id = "artifacts/cat-gallery"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19746
+
+[services.development]
+run = "pnpm --filter @workspace/cat-gallery run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/cat-gallery", "run", "build" ]
+publicDir = "artifacts/cat-gallery/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19746"
+BASE_PATH = "/"
